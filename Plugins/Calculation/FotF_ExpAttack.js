@@ -38,17 +38,26 @@ will deduct 10 exp from the target on hit.
 
 You can of course also make the attack grant exp by simply specifying a 
 positive number.
+
 _____________________________________________________________________________
-						    Compatibility
+		              Negative EXP in event commands
+_____________________________________________________________________________
+
+I recently made this compatible with the exp gain event command. To use it,
+simply perform an Execute Script event command with this code:
+
+    ExperiencePlusEventCommand._isNegativeExp = true;
+
+The next exp gain event command will then reduce exp instead of granting it
+(Resets automatically, so only the next one will).
+
+_____________________________________________________________________________
+						      Compatibility
 _____________________________________________________________________________
 
 Overwritten functions:
 
     - Miscellaneous.isExperienceEnabled
-	- RealExperienceFlowEntry._changeLevelAnime
-	- ExperienceControl._addExperience
-	- ExperienceControl.obtainExperience
-	- RestrictedExperienceControl.obtainExperience
 
 Compatibility with other exp behavior modifying plugins might not be given.
 This is a delicate plugin, because the exp/level system wasn't designed to be
@@ -69,6 +78,10 @@ Released
 2026/07/29
 Fixed triggering the exp event on 0 exp, for example when unit already died
 
+2026/11/22
+Fixed "-x exp lost" in exp window (got rid of the minus)
+Added support for my trap plugin
+
 --------------------------------------------------------------------------*/
 
 /*-------------------------------------------------------------
@@ -84,6 +97,8 @@ var FotF_NegativeExpSettings = {
 /*-------------------------------------------------------------
                             CODE
 -------------------------------------------------------------*/
+
+ExperiencePlusEventCommand._isNegativeExp = false;
 
 (function () {
     //Check skill activation and push value to attackEntry
@@ -141,6 +156,31 @@ var FotF_NegativeExpSettings = {
         }
 
         return exp;
+    };
+
+    var FotF_ApplyNegativeEventExp = ExperiencePlusEventCommand._prepareEventCommandMemberData;
+    ExperiencePlusEventCommand._prepareEventCommandMemberData = function () {
+        if (ExperiencePlusEventCommand._isNegativeExp) {
+            ExperiencePlusEventCommand._isNegativeExp = false;
+            var eventCommandData = root.getEventCommandObject();
+
+            this._getExp = eventCommandData.getExperienceValue() * -1;
+            this._type = eventCommandData.getExperiencePlusType();
+            this._targetUnit = eventCommandData.getTargetUnit();
+            this._levelupView = createObject(LevelupView);
+            this._experienceNumberView = createWindowObject(ExperienceNumberView, this);
+            this._growthArray = null;
+            this._isMaxLv = false;
+
+            if (this._targetUnit !== null) {
+                this._isMaxLv = this._targetUnit.getLv() >= Miscellaneous.getMaxLv(this._targetUnit);
+                if (!this._isMaxLv && this._type === ExperiencePlusType.VALUE) {
+                    this._growthArray = ExperienceControl.obtainExperience(this._targetUnit, this._getExp);
+                }
+            }
+        } else {
+            FotF_ApplyNegativeEventExp.call(this);
+        }
     };
 
     //Overwrite to allow negative values. No sense in aliasing this
@@ -226,7 +266,7 @@ var FotF_NegativeExpSettings = {
             TitleRenderer.drawTitle(pic, x, y, width, height, count);
 
             pos = this._getExpPos();
-            TextRenderer.drawSignText(x + pos.x - 6, y + pos.y - 6, '-');
+            //TextRenderer.drawSignText(x + pos.x - 6, y + pos.y - 6, '-');
             NumberRenderer.drawAttackNumber(x + pos.x, y + pos.y, exp);
 
             pos = this._getTextPos();
@@ -292,11 +332,9 @@ ExperienceControl._subtractExperience = function (unit, getExp) {
     // Add the current unit exp and the obtain exp.
     //getExp is negative, so it reduces the value
     exp = currentExp + getExp;
-    root.log('EXP: ' + currentExp + ' --> ' + exp);
 
     if (exp < 0) {
         rest = baselineExp + exp;
-        root.log('Rest is ' + rest);
         exp = 0;
     }
 
